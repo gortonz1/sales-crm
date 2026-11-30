@@ -8,6 +8,12 @@ import {
   type ColumnType,
 } from "@/lib/columns";
 import { asFiles } from "@/lib/files";
+import {
+  flowResult,
+  flowTargets,
+  parseFlow,
+  todayPlus,
+} from "@/lib/flow-graph";
 import type { Json, Tables } from "@/lib/supabase/database.types";
 
 export type Automation = Tables<"automations">;
@@ -18,7 +24,8 @@ export type AutomationAction =
   | "ai_extract"
   | "send_email"
   | "send_sms"
-  | "set_cell";
+  | "set_cell"
+  | "flow";
 export type JobStatus = "queued" | "running" | "done" | "failed";
 
 export type AutomationSpec = Pick<
@@ -52,6 +59,7 @@ export const ACTIONS: { value: AutomationAction; label: string }[] = [
 export const PENDING_LABEL: Partial<Record<AutomationAction, string>> = {
   ai_extract: "Extracting…",
   set_cell: "Updating…",
+  flow: "Updating…",
 };
 
 export const EXTRACT_TYPES: ColumnType[] = [
@@ -201,7 +209,10 @@ export function describeTrigger(spec: AutomationSpec, columns: BoardColumn[]) {
   return `When a file is added to ${quoted(label, "a deleted column")}`;
 }
 
-function describeRecipient(to: Recipient | null, columns: BoardColumn[]) {
+export function describeRecipient(
+  to: Recipient | null,
+  columns: BoardColumn[],
+) {
   if (!to) return "nobody";
   if (to.kind === "fixed") return to.value;
   return quoted(columnLabel(columns, to.columnId), "a deleted column");
@@ -226,6 +237,12 @@ export function describeSetCell(spec: AutomationSpec, columns: BoardColumn[]) {
 }
 
 export function describeAction(spec: AutomationSpec, columns: BoardColumn[]) {
+  if (spec.action === "flow") {
+    const count = parseFlow(spec.config).steps.length;
+    return count
+      ? `run a flow of ${count} ${count === 1 ? "step" : "steps"}`
+      : "run an empty flow";
+  }
   if (spec.action === "send_email")
     return `send an email to ${describeRecipient(messageConfig(spec).to, columns)}`;
   if (spec.action === "send_sms")
@@ -320,10 +337,18 @@ export function summariseOutcome(
   const status = jobStatus(job);
   if (status === "queued") return "Waiting to run";
   if (status === "running")
-    return automation
-      ? (PENDING_LABEL[automation.action as AutomationAction] ?? "Sending…")
-      : "Running…";
+    return automation?.action === "flow"
+      ? "Running the flow…"
+      : automation
+        ? (PENDING_LABEL[automation.action as AutomationAction] ?? "Sending…")
+        : "Running…";
   if (status === "failed") return job.error ?? "Failed";
+  if (automation?.action === "flow") {
+    const ran = flowResult(job.result).steps;
+    return ran.length
+      ? ran.map((step) => step.summary).join(" · ")
+      : "Nothing to do";
+  }
   const outcome = jobOutcome(job);
   if (automation?.action === "send_email")
     return outcome.to
@@ -370,15 +395,20 @@ export function pendingCells(
     if (!automation) continue;
     const label = PENDING_LABEL[automation.action as AutomationAction];
     if (!label) continue;
-    const targets =
-      automation.action === "ai_extract"
-        ? extractConfig(automation).fields
-        : [setCellConfig(automation).columnId].filter(
-            (id): id is string => id !== null,
-          );
+    const targets: [string, string][] =
+      automation.action === "flow"
+        ? flowTargets(automation.config).map((target) => [
+            target.columnId,
+            PENDING_LABEL[target.kind] ?? label,
+          ])
+        : automation.action === "ai_extract"
+          ? extractConfig(automation).fields.map((id) => [id, label])
+          : [setCellConfig(automation).columnId]
+              .filter((id): id is string => id !== null)
+              .map((id) => [id, label]);
     if (!targets.length) continue;
     const cells = pending.get(job.item_id) ?? new Map<string, string>();
-    for (const id of targets) cells.set(id, label);
+    for (const [id, text] of targets) cells.set(id, text);
     pending.set(job.item_id, cells);
   }
   return pending;
@@ -405,19 +435,7 @@ const dateFormat = new Intl.DateTimeFormat("en-GB", {
   timeZone: "UTC",
 });
 const numberFormat = new Intl.NumberFormat("en-GB");
-const londonDate = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Europe/London",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-});
-
-export function todayPlus(offsetDays: number, now = new Date()) {
-  const today = londonDate.format(now);
-  const base = new Date(`${today}T00:00:00Z`);
-  base.setUTCDate(base.getUTCDate() + offsetDays);
-  return base.toISOString().slice(0, 10);
-}
+export { todayPlus };
 
 export function formatCell(column: BoardColumn, value: Json): string {
   switch (column.type) {

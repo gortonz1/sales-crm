@@ -62,6 +62,7 @@ import type { Json, TablesUpdate } from "@/lib/supabase/database.types";
 import { createClient } from "@/lib/supabase/client";
 import { useCompaniesStore } from "@/stores/companies-store";
 import AutomationsDialog from "./automations-dialog";
+import FlowBuilder from "./flow-builder/flow-builder";
 import BoardGroupSection from "./board-group";
 import BoardKanban from "./board-kanban";
 import { FilterMenu, SortMenu, ViewSwitch } from "./board-toolbar";
@@ -107,6 +108,10 @@ export default function BoardView({
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [editingColumns, setEditingColumns] = useState(false);
   const [editingAutomations, setEditingAutomations] = useState(false);
+  const [building, setBuilding] = useState<{
+    automation: Automation | null;
+    fromList: boolean;
+  } | null>(null);
   const [undo, setUndo] = useState<UndoNotice | null>(null);
   const closeUndo = useCallback(() => setUndo(null), []);
 
@@ -552,6 +557,13 @@ export default function BoardView({
                       Automations
                     </DropdownMenuItem>
                     <DropdownMenuItem
+                      onSelect={() =>
+                        setBuilding({ automation: null, fromList: false })
+                      }
+                    >
+                      New flow
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
                       onSelect={() => setConfirm({ kind: "board" })}
                       className="text-danger"
                     >
@@ -737,7 +749,27 @@ export default function BoardView({
           canEdit={isAdmin}
           boardName={name}
           itemName={(id) => items.find((item) => item.id === id)?.name ?? null}
+          onOpenBuilder={(automation) => {
+            setEditingAutomations(false);
+            setBuilding({ automation, fromList: true });
+          }}
         />
+
+        {building && (
+          <FlowBuilder
+            key={building.automation?.id ?? "new"}
+            automation={building.automation}
+            api={automations}
+            columns={columns}
+            boardName={name}
+            items={items}
+            onClose={() => {
+              const back = building.fromList;
+              setBuilding(null);
+              if (back) setEditingAutomations(true);
+            }}
+          />
+        )}
 
         <UndoToast notice={undo} onClose={closeUndo} />
 

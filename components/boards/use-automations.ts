@@ -12,6 +12,7 @@ import {
   type Automation,
   type AutomationJob,
 } from "@/lib/automations";
+import { isFlow } from "@/lib/flow-graph";
 import { createClient } from "@/lib/supabase/client";
 import type {
   Json,
@@ -23,7 +24,7 @@ export type AutomationsApi = ReturnType<typeof useAutomations>;
 
 export type AutomationDraft = Pick<
   TablesInsert<"automations">,
-  "name" | "trigger" | "trigger_column_id" | "action" | "config"
+  "name" | "trigger" | "trigger_column_id" | "action" | "config" | "enabled"
 >;
 
 function keepRecent(jobs: AutomationJob[]) {
@@ -287,10 +288,18 @@ export function useAutomations({
       return;
     }
     handled.current.delete(jobId);
+    const flowIds = new Set(
+      automations.filter(isFlow).map((automation) => automation.id),
+    );
     setJobs((current) =>
       current.map((job) =>
         job.id === jobId
-          ? { ...job, status: "queued", error: null, result: null }
+          ? {
+              ...job,
+              status: "queued",
+              error: null,
+              result: flowIds.has(job.automation_id) ? job.result : null,
+            }
           : job,
       ),
     );
