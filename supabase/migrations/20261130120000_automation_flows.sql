@@ -170,8 +170,8 @@ begin
     end if;
     select count(*) into bad
     from jsonb_array_elements(new.config -> 'flow' -> 'steps') as s
-    where jsonb_typeof(s) <> 'object'
-      or jsonb_typeof(s -> 'id') <> 'string'
+    where jsonb_typeof(s) is distinct from 'object'
+      or jsonb_typeof(s -> 'id') is distinct from 'string'
       or coalesce(s ->> 'kind', '') not in ('condition', 'set_cell', 'send_email', 'send_sms', 'ai_extract')
       or jsonb_typeof(s -> 'config') is distinct from 'object';
     if bad > 0 then
