@@ -11,6 +11,7 @@ import {
   renderTemplate,
   setCellConfig,
   SMS_MAX_CHARS,
+  summariseOutcome,
   todayPlus,
   type Automation,
   type AutomationJob,
@@ -25,6 +26,19 @@ import {
   type BoardColumn,
 } from "@/lib/columns";
 import { asFiles, FILES_BUCKET } from "@/lib/files";
+import {
+  childrenOf,
+  conditionConfig,
+  describeCondition,
+  evaluateCondition,
+  flowResult,
+  FLOW_MAX_STEPS,
+  parseFlow,
+  TRIGGER_NODE,
+  type FlowHandle,
+  type FlowStep,
+  type FlowStepResult,
+} from "@/lib/flow-graph";
 import { normaliseEmail, sendEmail, sendSms, toE164 } from "@/lib/messaging";
 import type { Database, Json } from "@/lib/supabase/database.types";
 
@@ -38,6 +52,7 @@ type Context = {
 };
 
 type JobResult = { outcome: Record<string, Json>; custom: Json | null };
+type Settings = Pick<Automation, "config">;
 
 export type ProcessedJob = {
   jobId: string;
@@ -125,6 +140,7 @@ async function runExtract(
   supabase: Supabase,
   job: AutomationJob,
   { automation, item, columns }: Context,
+  settings: Settings = automation,
 ): Promise<JobResult> {
   const wanted = jobFile(job);
   if (!wanted) throw new AutomationError("The job has no file to read.");
@@ -138,7 +154,7 @@ async function runExtract(
   if (!file)
     throw new AutomationError(`${wanted.name} was removed from the item.`);
 
-  const { fields, overwrite } = extractConfig(automation);
+  const { fields, overwrite } = extractConfig(settings);
   const skipped: string[] = [];
   const targets: BoardColumn[] = [];
   for (const id of fields) {
@@ -186,8 +202,12 @@ async function runExtract(
   };
 }
 
-function cellValue(column: BoardColumn, context: Context): Json {
-  const { mode, value, offsetDays } = setCellConfig(context.automation);
+function cellValue(
+  column: BoardColumn,
+  context: Context,
+  settings: Settings,
+): Json {
+  const { mode, value, offsetDays } = setCellConfig(settings);
   if (mode === "clear") return null;
   if (mode === "today") return todayPlus(offsetDays);
   switch (column.type) {
@@ -203,7 +223,7 @@ function cellValue(column: BoardColumn, context: Context): Json {
       return option.value;
     }
     case "checkbox":
-      return value === true ? true : null;
+      return true;
     case "number": {
       const n = asNumber(value);
       if (n === null)
@@ -235,14 +255,15 @@ async function runSetCell(
   supabase: Supabase,
   job: AutomationJob,
   context: Context,
+  settings: Settings = context.automation,
 ): Promise<JobResult> {
-  const { columnId } = setCellConfig(context.automation);
+  const { columnId } = setCellConfig(settings);
   const column = context.columns.find((entry) => entry.id === columnId);
   if (!column || !canSet(column))
     throw new AutomationError("The column to set was deleted.");
   if (column.id === context.automation.trigger_column_id)
     throw new AutomationError("A rule can't set the column that triggers it.");
-  const value = cellValue(column, context);
+  const value = cellValue(column, context, settings);
   const custom = await writeCell(supabase, job, column, value);
   return { outcome: { column_id: column.id, value }, custom };
 }
@@ -272,8 +293,11 @@ function recipientFor(
   return value;
 }
 
-async function runEmail(context: Context): Promise<JobResult> {
-  const config = messageConfig(context.automation);
+async function runEmail(
+  context: Context,
+  settings: Settings = context.automation,
+): Promise<JobResult> {
+  const config = messageConfig(settings);
   const to = recipientFor("email", config.to, context);
   const subject =
     renderTemplate(config.subject, context).trim() || context.boardName;
@@ -283,8 +307,11 @@ async function runEmail(context: Context): Promise<JobResult> {
   return { outcome: { to, subject, provider_id: id }, custom: null };
 }
 
-async function runSms(context: Context): Promise<JobResult> {
-  const config = messageConfig(context.automation);
+async function runSms(
+  context: Context,
+  settings: Settings = context.automation,
+): Promise<JobResult> {
+  const config = messageConfig(settings);
   const to = recipientFor("sms", config.to, context);
   const body = renderTemplate(config.body, context)
     .trim()
@@ -294,9 +321,141 @@ async function runSms(context: Context): Promise<JobResult> {
   return { outcome: { to, provider_id: id }, custom: null };
 }
 
+function runStep(
+  supabase: Supabase,
+  job: AutomationJob,
+  context: Context,
+  step: FlowStep,
+): Promise<JobResult> {
+  const settings = { config: step.config };
+  switch (step.kind) {
+    case "ai_extract":
+      if (context.automation.trigger !== "file_added")
+        throw new AutomationError("AI extraction runs when a file is added.");
+      return runExtract(supabase, job, context, settings);
+    case "set_cell":
+      return runSetCell(supabase, job, context, settings);
+    case "send_email":
+      return runEmail(context, settings);
+    case "send_sms":
+      return runSms(context, settings);
+    default:
+      throw new AutomationError(`Unknown step “${step.kind}”.`);
+  }
+}
+
+async function runFlow(
+  supabase: Supabase,
+  job: AutomationJob,
+  context: Context,
+): Promise<JobResult> {
+  const flow = parseFlow(context.automation.config);
+  const earlier = new Map(
+    flowResult(job.result)
+      .steps.filter((step) => step.ok && step.kind !== "condition")
+      .map((step) => [step.node_id, step]),
+  );
+  const steps: FlowStepResult[] = [];
+  const visited = new Set<string>();
+  let current = context;
+  let custom: Json | null = null;
+
+  const outcome = (failed?: string): Record<string, Json> => ({
+    flow: true,
+    steps,
+    ...(failed ? { failed_node: failed } : {}),
+  });
+
+  async function walk(from: string, handle: FlowHandle): Promise<void> {
+    for (const step of childrenOf(flow, from, handle)) {
+      if (visited.has(step.id)) continue;
+      visited.add(step.id);
+      if (visited.size > FLOW_MAX_STEPS)
+        throw new AutomationError(
+          `A flow can run up to ${FLOW_MAX_STEPS} steps.`,
+          false,
+          outcome(step.id),
+        );
+
+      if (step.kind === "condition") {
+        const label = describeCondition(step.config, current.columns);
+        const passed = evaluateCondition(
+          conditionConfig(step.config),
+          current.item,
+          current.columns,
+        );
+        if (passed === null) {
+          const message = "The column an If step checks was deleted.";
+          steps.push({
+            node_id: step.id,
+            kind: step.kind,
+            ok: false,
+            summary: message,
+          });
+          throw new AutomationError(message, false, outcome(step.id));
+        }
+        steps.push({
+          node_id: step.id,
+          kind: step.kind,
+          ok: true,
+          branch: passed ? "yes" : "no",
+          summary: `${label}: ${passed ? "yes" : "no"}`,
+        });
+        await walk(step.id, passed ? "yes" : "no");
+        continue;
+      }
+
+      const before = earlier.get(step.id);
+      if (before) {
+        steps.push(before);
+        await walk(step.id, "next");
+        continue;
+      }
+
+      try {
+        const result = await runStep(supabase, job, current, step);
+        if (result.custom !== null) {
+          custom = result.custom;
+          current = {
+            ...current,
+            item: { ...current.item, custom: result.custom },
+          };
+        }
+        steps.push({
+          node_id: step.id,
+          kind: step.kind,
+          ok: true,
+          summary: summariseOutcome(
+            { ...job, status: "done", result: result.outcome },
+            { action: step.kind },
+            current.columns,
+          ),
+        });
+      } catch (caught) {
+        const message =
+          caught instanceof Error ? caught.message : "The step failed.";
+        const retry = caught instanceof AutomationError && caught.retry;
+        steps.push({
+          node_id: step.id,
+          kind: step.kind,
+          ok: false,
+          summary: message,
+        });
+        throw new AutomationError(message, retry, outcome(step.id));
+      }
+      await walk(step.id, "next");
+    }
+  }
+
+  await walk(TRIGGER_NODE, "next");
+  return { outcome: outcome(), custom };
+}
+
 async function runJob(supabase: Supabase, job: AutomationJob) {
   const context = await loadContext(supabase, job);
   switch (context.automation.action) {
+    case "flow":
+      return runFlow(supabase, job, context);
     case "ai_extract":
       return runExtract(supabase, job, context);
     case "set_cell":
@@ -345,11 +504,14 @@ export async function processAutomationJobs(
         const retry = caught instanceof AutomationError && caught.retry;
         const message =
           caught instanceof Error ? caught.message : "Automation failed.";
+        const outcome =
+          caught instanceof AutomationError ? caught.outcome : null;
         await supabase.rpc("finish_automation_job", {
           job_id: job.id,
           ok: false,
           message,
           retry,
+          ...(outcome ? { outcome } : {}),
         });
         return {
           jobId: job.id,
@@ -357,7 +519,7 @@ export async function processAutomationJobs(
           itemId: job.item_id,
           ok: false,
           error: message,
-          result: null,
+          result: outcome,
           custom: null,
         };
       }

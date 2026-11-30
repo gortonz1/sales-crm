@@ -59,8 +59,11 @@ import {
   type SetMode,
 } from "@/lib/automations";
 import { asText, columnOptions, type BoardColumn } from "@/lib/columns";
+import { flowKinds, isFlow, parseFlow } from "@/lib/flow-graph";
+import { STEP_META } from "@/lib/flows";
 import type { Json } from "@/lib/supabase/database.types";
 import { cn } from "@/lib/utils";
+import { StepTile } from "./flow-builder/flow-ui";
 import type { AutomationDraft, AutomationsApi } from "./use-automations";
 
 const STATUS: Record<
@@ -109,6 +112,7 @@ export default function AutomationsDialog({
   canEdit,
   boardName,
   itemName,
+  onOpenBuilder,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -117,6 +121,7 @@ export default function AutomationsDialog({
   canEdit: boolean;
   boardName: string;
   itemName: (id: string) => string | null;
+  onOpenBuilder: (automation: Automation | null) => void;
 }) {
   const [ready, setReady] = useState<Readiness | null>(null);
   useEffect(() => {
@@ -133,7 +138,12 @@ export default function AutomationsDialog({
   const unready = ACTIONS.filter(
     (entry) =>
       !isReady(ready, entry.value) &&
-      api.automations.some((automation) => automation.action === entry.value),
+      api.automations.some(
+        (automation) =>
+          automation.action === entry.value ||
+          (isFlow(automation) &&
+            (flowKinds(automation.config) as Set<string>).has(entry.value)),
+      ),
   );
 
   return (
@@ -158,6 +168,42 @@ export default function AutomationsDialog({
           </ul>
         )}
         {canEdit && (
+          <div className="border-line-strong flex flex-col gap-3 border-b px-6 py-5 sm:flex-row sm:items-center">
+            <span className="flex shrink-0 -space-x-1.5">
+              <StepTile kind="trigger" tone="purple" size="sm" />
+              <StepTile
+                kind="condition"
+                tone={STEP_META.condition.tone}
+                size="sm"
+              />
+              <StepTile
+                kind="send_email"
+                tone={STEP_META.send_email.tone}
+                size="sm"
+              />
+              <StepTile
+                kind="send_sms"
+                tone={STEP_META.send_sms.tone}
+                size="sm"
+              />
+            </span>
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <h3 className="h2-style">Flow builder</h3>
+              <p className="caption-style text-soft leading-[1.4]">
+                Chain several steps on one trigger, branch with If / else on any
+                column, and send emails and texts in the same automation.
+              </p>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => onOpenBuilder(null)}
+            >
+              New flow
+            </Button>
+          </div>
+        )}
+        {canEdit && (
           <AutomationForm api={api} columns={columns} ready={ready} />
         )}
         <AutomationList
@@ -166,6 +212,7 @@ export default function AutomationsDialog({
           canEdit={canEdit}
           ready={ready}
           itemName={itemName}
+          onOpenBuilder={onOpenBuilder}
         />
         {api.error && (
           <p
@@ -862,12 +909,14 @@ function AutomationList({
   canEdit,
   ready,
   itemName,
+  onOpenBuilder,
 }: {
   api: AutomationsApi;
   columns: BoardColumn[];
   canEdit: boolean;
   ready: Readiness | null;
   itemName: (id: string) => string | null;
+  onOpenBuilder: (automation: Automation | null) => void;
 }) {
   if (!api.automations.length) {
     return (
@@ -889,6 +938,7 @@ function AutomationList({
           canEdit={canEdit}
           ready={ready}
           itemName={itemName}
+          onOpenBuilder={onOpenBuilder}
         />
       ))}
     </ul>
@@ -903,6 +953,7 @@ function AutomationRow({
   canEdit,
   ready,
   itemName,
+  onOpenBuilder,
 }: {
   automation: Automation;
   jobs: AutomationJob[];
@@ -911,7 +962,10 @@ function AutomationRow({
   canEdit: boolean;
   ready: Readiness | null;
   itemName: (id: string) => string | null;
+  onOpenBuilder: (automation: Automation | null) => void;
 }) {
+  const flow = isFlow(automation);
+  const steps = flow ? parseFlow(automation.config).steps : [];
   const [confirming, setConfirming] = useState(false);
   const [editing, setEditing] = useState(false);
   const [queued, setQueued] = useState<number | null>(null);
@@ -947,6 +1001,28 @@ function AutomationRow({
             {describeTrigger(automation, columns)},{" "}
             {describeAction(automation, columns)}.
           </p>
+          {steps.length > 0 && (
+            <span className="flex flex-wrap items-center gap-1">
+              {steps.slice(0, 8).map((step) => (
+                <span
+                  key={step.id}
+                  title={STEP_META[step.kind].title}
+                  className="inline-flex"
+                >
+                  <StepTile
+                    kind={step.kind}
+                    tone={STEP_META[step.kind].tone}
+                    size="sm"
+                  />
+                </span>
+              ))}
+              {steps.length > 8 && (
+                <span className="caption-style text-subtle ml-1">
+                  +{steps.length - 8}
+                </span>
+              )}
+            </span>
+          )}
           {queued !== null && (
             <p role="status" className="caption-style text-subtle">
               {queued === 0
@@ -992,8 +1068,24 @@ function AutomationRow({
                 : ""}
           </Button>
           {canEdit && !editing && (
-            <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-              Edit
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() =>
+                flow ? onOpenBuilder(automation) : setEditing(true)
+              }
+            >
+              {flow ? "Open builder" : "Edit"}
+            </Button>
+          )}
+          {canEdit && !editing && !flow && (
+            <Button
+              variant="ghost"
+              size="sm"
+              title="Turn this rule into a flow so you can add more steps and branches"
+              onClick={() => onOpenBuilder(automation)}
+            >
+              Open in builder
             </Button>
           )}
           {canEdit &&
