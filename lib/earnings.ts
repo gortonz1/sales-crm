@@ -491,6 +491,12 @@ export function applyWhatIf(
   };
 }
 
+export const bookedMonth = (row: Adjusted, epa: Record<string, number>) =>
+  epa[row.ref] ?? row.fin ?? null;
+
+export const isWrappedUp = (row: Adjusted, epa: Record<string, number>) =>
+  row.st === "Complete" || bookedMonth(row, epa) != null;
+
 export const adjustRows = (
   rows: Apprentice[],
   early: Record<string, number>,

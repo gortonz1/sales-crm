@@ -14,6 +14,7 @@ import {
   adjustRows,
   epaRelease,
   gbp,
+  isWrappedUp,
   planIntake,
   sum,
   type Adjusted,
@@ -149,8 +150,13 @@ export default function EarningsDashboard({
     () =>
       adjusted
         .filter((row) => row.active || row.gateway || row.total > 0)
-        .sort((a, b) => b.baseLast - a.baseLast || b.baseTotal - a.baseTotal),
-    [adjusted],
+        .sort(
+          (a, b) =>
+            Number(isWrappedUp(a, epa)) - Number(isWrappedUp(b, epa)) ||
+            b.baseLast - a.baseLast ||
+            b.baseTotal - a.baseTotal,
+        ),
+    [adjusted, epa],
   );
 
   const tiles = [

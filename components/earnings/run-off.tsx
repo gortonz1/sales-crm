@@ -7,7 +7,9 @@ import {
   MONTHS,
   SHORT_MONTHS,
   apprenticeName,
+  bookedMonth,
   gbp,
+  isWrappedUp,
   seriesColor,
   type Adjusted,
 } from "@/lib/earnings";
@@ -54,7 +56,7 @@ const StripRows = memo(function StripRows({
       onMouseLeave={() => onHover(null)}
     >
       {strip.map((row) => {
-        const booked = epa[row.ref] ?? row.fin;
+        const booked = bookedMonth(row, epa);
         const status =
           row.st === "Complete"
             ? "complete"
@@ -63,7 +65,7 @@ const StripRows = memo(function StripRows({
               : row.gateway && row.offProgramme
                 ? "gateway"
                 : null;
-        const done = row.st === "Complete" || booked != null;
+        const done = isWrappedUp(row, epa);
         return (
           <li
             key={row.ref}
@@ -150,7 +152,7 @@ export default function RunOff({
   return (
     <Panel
       title="Cohort run-off"
-      description={`Click the month an apprentice finishes and everything left on their price is paid then. Click it again to undo. Apprentices who have completed or have an EPA month booked are greyed out. Apprentices with no price on this report pay a flat ${gbp(DEFAULT_COMPLETION)}.`}
+      description={`Click the month an apprentice finishes and everything left on their price is paid then. Click it again to undo. Apprentices who have completed or have an EPA month booked are greyed out and moved to the bottom. Apprentices with no price on this report pay a flat ${gbp(DEFAULT_COMPLETION)}.`}
       actions={
         finishes > 0 && (
           <Button variant="secondary" size="sm" onClick={onClear}>
