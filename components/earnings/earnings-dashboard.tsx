@@ -236,6 +236,7 @@ export default function EarningsDashboard({
         strip={strip}
         maxCell={k.maxCell}
         masked={masked}
+        epa={epa}
         finishes={k.finishes}
         pulled={k.pulledFin}
         julyLearners={k.monthly[11].learners}
