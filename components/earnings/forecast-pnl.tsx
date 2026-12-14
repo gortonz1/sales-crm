@@ -39,12 +39,16 @@ export default function ForecastPnl({
   costs,
   income,
   year,
+  carriedIn,
+  setCarriedIn,
   plan,
   setPlan,
 }: {
   costs: Promise<CostStats>;
   income: number[];
   year: string;
+  carriedIn: number | undefined;
+  setCarriedIn: (value: number | undefined) => void;
   plan: CostPlan | undefined;
   setPlan: Dispatch<SetStateAction<CostPlan>>;
 }) {
@@ -62,18 +66,46 @@ export default function ForecastPnl({
   }
 
   const categories = forecastCategories(stats.months, plan);
-  const pnl = forecastPnl({ year, income, months: stats.months, categories });
+  const pnl = forecastPnl({
+    year,
+    income,
+    carriedIn: carriedIn ?? income[0] ?? 0,
+    months: stats.months,
+    categories,
+  });
 
   return (
     <>
-      <PnlTable pnl={pnl} />
+      <PnlTable
+        pnl={pnl}
+        year={year}
+        estimated={carriedIn === undefined}
+        setCarriedIn={setCarriedIn}
+      />
       <RecurringCosts categories={categories} setPlan={setPlan} />
     </>
   );
 }
 
-function PnlTable({ pnl }: { pnl: PnlMonth[] }) {
+function PnlTable({
+  pnl,
+  year,
+  estimated,
+  setCarriedIn,
+}: {
+  pnl: PnlMonth[];
+  year: string;
+  estimated: boolean;
+  setCarriedIn: (value: number | undefined) => void;
+}) {
+  const start = parseInt(year, 10);
+  const lastJuly = Number.isFinite(start) ? `July ${start}` : "last July";
+  const nextAugust = Number.isFinite(start)
+    ? `August ${start + 1}`
+    : "next August";
+  const owed = pnl.at(-1)?.earned ?? 0;
   const income = pnl.reduce((sum, month) => sum + month.income, 0);
+  const earned = pnl.reduce((sum, month) => sum + month.earned, 0);
   const cost = pnl.reduce((sum, month) => sum + month.cost, 0);
   const profit = income - cost;
   const margin = income > 0 ? Math.round((profit / income) * 100) : null;
@@ -95,8 +127,15 @@ function PnlTable({ pnl }: { pnl: PnlMonth[] }) {
     year: number;
     strong?: boolean;
     signed?: boolean;
+    muted?: boolean;
   }[] = [
-    { label: "Income", values: pnl.map((m) => m.income), year: income },
+    {
+      label: "Earned",
+      values: pnl.map((m) => m.earned),
+      year: earned,
+      muted: true,
+    },
+    { label: "Paid in", values: pnl.map((m) => m.income), year: income },
     { label: "Costs", values: pnl.map((m) => m.cost), year: cost },
     {
       label: "Profit",
@@ -116,7 +155,7 @@ function PnlTable({ pnl }: { pnl: PnlMonth[] }) {
   return (
     <Panel
       title="Forecast profit and loss"
-      description={`Income from the forecast above, less costs. ${
+      description={`Income is counted when it’s paid, a month after it’s earned, so each month is paid for the month before. ${
         actualMonths
           ? `The first ${actualMonths === 1 ? "month uses its actual" : `${actualMonths} months use their actual`} costs from Sage; the rest`
           : "Every month"
@@ -177,9 +216,11 @@ function PnlTable({ pnl }: { pnl: PnlMonth[] }) {
                       row.strong && "font-medium",
                       row.signed && value < 0
                         ? "text-(--tag-red-text)"
-                        : row.label === "Costs" && pnl[i].basis === "forecast"
-                          ? "text-soft"
-                          : "text-foreground",
+                        : row.muted
+                          ? "text-faint"
+                          : row.label === "Costs" && pnl[i].basis === "forecast"
+                            ? "text-soft"
+                            : "text-foreground",
                     )}
                   >
                     {gbp(value)}
@@ -189,6 +230,7 @@ function PnlTable({ pnl }: { pnl: PnlMonth[] }) {
                   className={cn(
                     "py-1.5 pl-2 text-right",
                     row.strong && "font-medium",
+                    row.muted && "text-faint",
                     row.signed && row.year < 0 && "text-(--tag-red-text)",
                   )}
                 >
@@ -199,6 +241,42 @@ function PnlTable({ pnl }: { pnl: PnlMonth[] }) {
           </tbody>
         </table>
       </div>
+
+      <Footnote>
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <label className="flex items-center gap-2">
+            Paid in August for {lastJuly}
+            <Input
+              type="number"
+              min={0}
+              step={100}
+              aria-label={`Paid in August for ${lastJuly}`}
+              className={cn(numberInputClass, "w-[8em]")}
+              value={pnl[0]?.income ?? 0}
+              onChange={(event) =>
+                setCarriedIn(Math.max(0, num(event.target.value)))
+              }
+            />
+          </label>
+          {estimated ? (
+            <span>
+              Estimated from this August’s earnings. Enter the real figure.
+            </span>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setCarriedIn(undefined)}
+            >
+              Use estimate
+            </Button>
+          )}
+          <span>
+            July’s {gbp(owed)} is paid in {nextAugust}, so it falls in next
+            year.
+          </span>
+        </span>
+      </Footnote>
     </Panel>
   );
 }

@@ -211,6 +211,10 @@ export default function EarningsDashboard({
           costs={costs}
           income={k.monthly.map((month) => month.total)}
           year={report.year}
+          carriedIn={plan.carriedIn}
+          setCarriedIn={(carriedIn) =>
+            setPlan((current) => ({ ...current, carriedIn }))
+          }
           plan={costPlan}
           setPlan={setCostPlan}
         />

@@ -24,6 +24,7 @@ export type CategoryForecast = {
 
 export type PnlMonth = {
   key: string;
+  earned: number;
   income: number;
   cost: number;
   profit: number;
@@ -117,12 +118,14 @@ export function fundingYearMonths(year: string): string[] {
 export function forecastPnl({
   year,
   income,
+  carriedIn,
   months,
   categories,
   now = new Date(),
 }: {
   year: string;
   income: number[];
+  carriedIn: number;
   months: MonthCosts[];
   categories: CategoryForecast[];
   now?: Date;
@@ -138,9 +141,10 @@ export function forecastPnl({
   return fundingYearMonths(year).map((key, i) => {
     const actual = actuals.get(key);
     const cost = actual ?? forecastCost;
-    const monthIncome = income[i] ?? 0;
+    const monthIncome = round2(i === 0 ? carriedIn : (income[i - 1] ?? 0));
     return {
       key,
+      earned: income[i] ?? 0,
       income: monthIncome,
       cost,
       profit: round2(monthIncome - cost),
