@@ -541,6 +541,7 @@ export type Plan = {
   early: Record<string, number>;
   epa: Record<string, number>;
   lag: number;
+  carriedIn?: number;
   costs?: CostPlan;
   snapshot?: Snapshot;
 };
@@ -592,15 +593,38 @@ export const defaultPlan = (report: Report): Plan => ({
   lag: 2,
 });
 
+export function julyEarnings(report: Report, plan: Plan) {
+  const july = MONTHS.length - 1;
+  const cohort = adjustRows(report.rows, plan.early, plan.epa).reduce(
+    (total, row) =>
+      total +
+      row.instM[july] +
+      row.otherM[july] +
+      row.lumpM[july] +
+      row.incM[july],
+    0,
+  );
+  return Math.round(cohort + planIntake(plan.programmes).income[july]);
+}
+
 export function carryPlan(
   plan: Plan,
   report: Report,
   previous: Report | null,
 ): Plan {
   if (plan.year !== report.year) {
-    return plan.costs
-      ? { ...defaultPlan(report), costs: plan.costs }
-      : defaultPlan(report);
+    const fresh = defaultPlan(report);
+    const carriedIn =
+      previous != null &&
+      previous.year === plan.year &&
+      previous.nextYear === report.year
+        ? julyEarnings(previous, plan)
+        : undefined;
+    return {
+      ...fresh,
+      ...(carriedIn === undefined ? {} : { carriedIn }),
+      ...(plan.costs ? { costs: plan.costs } : {}),
+    };
   }
   const rows = new Map(report.rows.map((row) => [row.ref, row]));
   const keep = (
