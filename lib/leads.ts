@@ -37,6 +37,7 @@ export const enquiryTypeLabel = (value: string | null) =>
   value ? (ENQUIRY_TYPE_LABELS[value] ?? value) : "—";
 
 export const AI_COURSE_ENQUIRY = "ai-level-4";
+export const EMPLOYER_ENQUIRY = "employer";
 
 export const INTEREST_OPTIONS: (Option & { color: string })[] = [
   { value: "potential", label: "Potential", color: "#eab308" },

@@ -10,6 +10,7 @@ import LeadsTable from "./leads-table";
 import LeadsBoard from "./leads-board";
 import LeadDetail from "./lead-detail";
 import LeadsTimeline from "./leads-timeline";
+import LeadsActivity from "./leads-activity";
 import NewLeadDialog from "./new-lead-dialog";
 import { useLeadChecks } from "./use-lead-checks";
 import ColumnsProvider from "@/components/sheet/columns-provider";
@@ -41,12 +42,13 @@ import MenuIcon from "@/public/assets/images/_common/menu.svg";
 import PlusIcon from "@/public/assets/images/_common/plus.svg";
 import SearchIcon from "@/public/assets/images/_common/search.svg";
 
-type View = "list" | "board" | "timeline";
+type View = "list" | "board" | "timeline" | "activity";
 
 const VIEWS: { value: View; label: string }[] = [
   { value: "list", label: "List" },
   { value: "board", label: "Board" },
   { value: "timeline", label: "Timeline" },
+  { value: "activity", label: "Activity" },
 ];
 export type LeadPatch = Pick<
   TablesUpdate<"leads">,
@@ -391,7 +393,9 @@ export default function Leads({
                 </div>
               )}
               <div className="flex shrink-0 items-center gap-1 rounded-full">
-                {VIEWS.map((option) => (
+                {VIEWS.filter(
+                  (option) => option.value !== "activity" || board === "leads",
+                ).map((option) => (
                   <Button
                     key={option.value}
                     variant={view === option.value ? "muted" : "ghost"}
@@ -455,6 +459,8 @@ export default function Leads({
               onOpen={setSelectedId}
               onMove={(id, stage) => updateLead(id, { stage })}
             />
+          ) : view === "activity" ? (
+            <LeadsActivity leads={visible} />
           ) : (
             <LeadsTimeline
               leads={visible}
