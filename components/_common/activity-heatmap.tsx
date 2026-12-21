@@ -25,6 +25,8 @@ export type ActivityHeatmapProps = React.ComponentProps<"div"> & {
   autoPlay?: boolean;
   interval?: number;
   tooltipContent?: (date: string) => React.ReactNode;
+  cellColors?: (date: string) => string[] | undefined;
+  legend?: React.ReactNode;
 };
 
 type Cell = { date: string; value: number; day: number; week: number; month: string; label: string };
@@ -87,6 +89,12 @@ function buildDays(data: ActivityDatum[], days: number, endKey: string | null) {
 const subscribeToday = () => () => {};
 const todayKey = () => toKey(new Date());
 const serverToday = () => null;
+
+function stripes(colors: string[]) {
+  if (colors.length === 1) return `linear-gradient(${colors[0]}, ${colors[0]})`;
+  const step = 100 / colors.length;
+  return `linear-gradient(to right, ${colors.map((color, index) => `${color} ${index * step}% ${(index + 1) * step}%`).join(", ")})`;
+}
 
 function strongestFirst(a: Cell, b: Cell) {
   return b.value - a.value || a.date.localeCompare(b.date);
@@ -171,6 +179,8 @@ export function ActivityHeatmap({
   autoPlay = false,
   interval = 3200,
   tooltipContent,
+  cellColors,
+  legend,
   ref,
   className = "",
   style,
@@ -369,7 +379,7 @@ export function ActivityHeatmap({
               const x = isBar ? LEFT + (index + 0.5) * layout.monthColumn : LEFT + (month.firstWeek - layout.firstWeek) * layout.calendarStep;
               const countY = BASELINE - (month.cells.length ? layout.edge + (month.cells.length - 1) * layout.monthStep : 0) - 17;
               return <React.Fragment key={month.key}>
-                <span data-month-label={month.key} data-count={month.cells.length} data-peak={isBar && index === layout.bestMonth} className={`absolute text-[10px] leading-3 ${isBar && index === layout.bestMonth ? "font-semibold text-foreground" : "text-muted-foreground"}`} style={{ left: x, top: isBar ? BASELINE + 9 : 25, transform: isBar ? "translateX(-50%)" : undefined, opacity: currentView === "weekdays" ? 0 : 1 }}>{month.label}</span>
+                <span data-month-label={month.key} data-count={month.cells.length} data-peak={isBar && index === layout.bestMonth} className={`absolute whitespace-nowrap text-[10px] leading-3 ${isBar && index === layout.bestMonth ? "font-semibold text-foreground" : "text-muted-foreground"}`} style={{ left: x, top: isBar ? BASELINE + 9 : 25, transform: isBar ? "translateX(-50%)" : undefined, opacity: currentView === "weekdays" ? 0 : 1 }}>{isBar && layout.months.length > 12 ? `${month.label} ’${month.key.slice(2, 4)}` : month.label}</span>
                 {isBar && <span data-month-count={month.key} className={`absolute text-[10px] leading-3 tabular-nums ${index === layout.bestMonth ? "font-semibold text-foreground" : "text-muted-foreground"}`} style={{ left: x, top: countY, transform: "translateX(-50%)" }}>{month.cells.length}</span>}
               </React.Fragment>;
             })}
@@ -378,6 +388,7 @@ export function ActivityHeatmap({
             const at = position(cell, currentView, layout);
             const visible = currentView === "calendar" || cell.value > 0;
             const level = levelOf(cell.value);
+            const colors = cell.value > 0 ? cellColors?.(cell.date) : undefined;
             return <button
               key={cell.date}
               type="button"
@@ -392,7 +403,7 @@ export function ActivityHeatmap({
               disabled={!visible}
               tabIndex={visible && cell.date === tabDate ? 0 : -1}
               className="absolute left-0 top-0 m-0 cursor-crosshair rounded-[1.5px] border-0 bg-muted p-0 outline-none hover:ring-2 hover:ring-ring focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-              style={{ width: layout.edge, height: layout.edge, transform: `translate(${at.x}px, ${at.y}px)`, opacity: visible ? 1 : 0, pointerEvents: visible ? "auto" : "none", backgroundColor: levelColor(level), transitionProperty: "transform, opacity", transitionDuration: reduced ? "0ms" : "620ms", transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)", transitionDelay: reduced ? "0ms" : `${index % 13 * 12}ms` }}
+              style={{ width: layout.edge, height: layout.edge, transform: `translate(${at.x}px, ${at.y}px)`, opacity: visible ? 1 : 0, pointerEvents: visible ? "auto" : "none", backgroundColor: colors?.length ? undefined : levelColor(level), backgroundImage: colors?.length ? stripes(colors) : undefined, transitionProperty: "transform, opacity", transitionDuration: reduced ? "0ms" : "620ms", transitionTimingFunction: "cubic-bezier(0.22, 1, 0.36, 1)", transitionDelay: reduced ? "0ms" : `${index % 13 * 12}ms` }}
               onPointerEnter={(event) => showTooltip(cell, event.currentTarget)}
               onPointerLeave={() => setTooltip(null)}
               onFocus={(event) => { setFocusedDate(cell.date); showTooltip(cell, event.currentTarget); }}
@@ -404,7 +415,7 @@ export function ActivityHeatmap({
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[10px] leading-4 text-muted-foreground">
           <span>{rangeLabel}</span>
-          {showLegend && <div data-legend className="flex items-center gap-1.5" aria-label="Color intensity: less to more activity"><span>Less</span>{LEVEL_MIX.map((_, level) => <span key={level} className="h-2 w-2 rounded-[1px] bg-muted" style={{ backgroundColor: levelColor(level) }} />)}<span>More</span></div>}
+          {showLegend && (legend ?? <div data-legend className="flex items-center gap-1.5" aria-label="Color intensity: less to more activity"><span>Less</span>{LEVEL_MIX.map((_, level) => <span key={level} className="h-2 w-2 rounded-[1px] bg-muted" style={{ backgroundColor: levelColor(level) }} />)}<span>More</span></div>)}
         </div>
       </div>
       {tooltip && <div ref={tipRef} id={tooltipId} role="tooltip" className="pointer-events-none fixed z-50 w-max max-w-[calc(100vw-16px)] rounded-lg border border-border bg-popover px-3 py-2 text-popover-foreground shadow-lg" style={{ left: 8, top: 8 }}>

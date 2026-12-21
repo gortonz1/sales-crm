@@ -1,17 +1,19 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import ActivityHeatmap, {
   type ActivityDatum,
 } from "@/components/_common/activity-heatmap";
 import {
-  EMPLOYER_ENQUIRY,
+  COLD_COLOR,
   stageColor,
   type Lead,
   type LeadStage,
 } from "@/lib/leads";
 
 const MAX_LISTED = 5;
+const DAY_MS = 86_400_000;
+const MIN_DAYS = 365;
 
 const londonDay = new Intl.DateTimeFormat("en-CA", {
   year: "numeric",
@@ -29,6 +31,9 @@ const londonTime = new Intl.DateTimeFormat("en-GB", {
 const formatLeads = (value: number) =>
   `${value} ${value === 1 ? "lead" : "leads"}`;
 
+const leadColor = (lead: Lead) =>
+  lead.active ? stageColor(lead.stage) : COLD_COLOR;
+
 export default function LeadsActivity({
   leads,
   stages,
@@ -36,14 +41,19 @@ export default function LeadsActivity({
   leads: Lead[];
   stages: LeadStage[];
 }) {
+  const [now] = useState(() => Date.now());
   const stageLabels = useMemo<Record<string, string>>(
     () => Object.fromEntries(stages.map((stage) => [stage.id, stage.label])),
+    [stages],
+  );
+  const stageOrder = useMemo<Record<string, number>>(
+    () =>
+      Object.fromEntries(stages.map((stage) => [stage.id, stage.position])),
     [stages],
   );
   const byDay = useMemo(() => {
     const days = new Map<string, Lead[]>();
     for (const lead of leads) {
-      if (lead.enquiry_type !== EMPLOYER_ENQUIRY) continue;
       const day = londonDay.format(new Date(lead.submitted_at));
       days.set(day, [...(days.get(day) ?? []), lead]);
     }
@@ -56,6 +66,27 @@ export default function LeadsActivity({
       Array.from(byDay, ([date, list]) => ({ date, value: list.length })),
     [byDay],
   );
+  const days = useMemo(() => {
+    const earliest = leads.reduce(
+      (min, lead) => Math.min(min, new Date(lead.submitted_at).getTime()),
+      now,
+    );
+    return Math.max(MIN_DAYS, Math.ceil((now - earliest) / DAY_MS) + 2);
+  }, [leads, now]);
+  const shownStages = stages.filter((stage) =>
+    leads.some((lead) => lead.active && lead.stage === stage.id),
+  );
+  const coldCount = leads.filter((lead) => !lead.active).length;
+
+  function cellColors(date: string) {
+    return [...(byDay.get(date) ?? [])]
+      .sort(
+        (a, b) =>
+          Number(b.active) - Number(a.active) ||
+          (stageOrder[b.stage] ?? 0) - (stageOrder[a.stage] ?? 0),
+      )
+      .map(leadColor);
+  }
 
   function renderLeads(date: string) {
     const list = byDay.get(date) ?? [];
@@ -79,10 +110,10 @@ export default function LeadsActivity({
               <span
                 aria-hidden
                 className="size-1.5 shrink-0 rounded-full"
-                style={{ backgroundColor: stageColor(lead.stage) }}
+                style={{ backgroundColor: leadColor(lead) }}
               />
               {stageLabels[lead.stage] ?? lead.stage}
-              {!lead.active && " · No longer active"}
+              {!lead.active && " · Gone cold"}
             </span>
           </li>
         ))}
@@ -95,24 +126,56 @@ export default function LeadsActivity({
     );
   }
 
+  const legend = (
+    <ul
+      aria-label="Square colours"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1"
+    >
+      {shownStages.map((stage) => (
+        <li key={stage.id} className="flex items-center gap-1.5">
+          <span
+            aria-hidden
+            className="size-2 rounded-[1px]"
+            style={{ backgroundColor: stageColor(stage.id) }}
+          />
+          {stage.label}
+        </li>
+      ))}
+      {coldCount > 0 && (
+        <li className="flex items-center gap-1.5">
+          <span
+            aria-hidden
+            className="size-2 rounded-[1px]"
+            style={{ backgroundColor: COLD_COLOR }}
+          />
+          Gone cold
+        </li>
+      )}
+    </ul>
+  );
+
   return (
     <div className="h-full overflow-auto">
       <div className="flex max-w-[64em] flex-col gap-6 px-4 py-6">
         <div className="flex flex-col gap-1">
-          <p className="font-medium">When employer leads came in</p>
+          <p className="font-medium">When leads came in</p>
           <p className="caption-style text-subtle">
-            Employer enquiries from the website contact form, by the day they
-            were submitted, over the last 12 months. Follows the stage tab and
-            search above.
+            Every lead in the stage tab above, on the day it was submitted,
+            coloured like the board. A day with several leads is split between
+            their colours.
+            {coldCount > 0 &&
+              ` Includes ${coldCount} that ${coldCount === 1 ? "has" : "have"} gone cold, which the board hides unless you tick “Show dead leads”.`}
           </p>
         </div>
         <ActivityHeatmap
           data={data}
-          days={365}
+          days={days}
           cellSize={14}
           color="var(--link)"
           formatValue={formatLeads}
           tooltipContent={renderLeads}
+          cellColors={cellColors}
+          legend={legend}
         />
       </div>
     </div>
