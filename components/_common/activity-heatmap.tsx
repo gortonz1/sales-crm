@@ -19,6 +19,7 @@ export type ActivityHeatmapProps = React.ComponentProps<"div"> & {
   showMonths?: boolean;
   showWeekdays?: boolean;
   showLegend?: boolean;
+  showStats?: boolean;
   view?: ActivityHeatmapView;
   defaultView?: ActivityHeatmapView;
   onViewChange?: (view: ActivityHeatmapView) => void;
@@ -173,6 +174,7 @@ export function ActivityHeatmap({
   showMonths = true,
   showWeekdays = true,
   showLegend = true,
+  showStats = true,
   view,
   defaultView = "calendar",
   onViewChange,
@@ -334,16 +336,16 @@ export function ActivityHeatmap({
       onPointerDown={(event) => { if (!(event.target as Element).closest("[data-autoplay-toggle]")) setStopped(true); onPointerDown?.(event); }}
     >
       <div ref={host} className="w-full min-w-0">
-        <div className="grid grid-cols-2 gap-x-3 gap-y-3 min-[480px]:grid-cols-4">
+        {showStats && <div className="grid grid-cols-2 gap-x-3 gap-y-3 min-[480px]:grid-cols-4">
           {[{ key: "total", label: "Total", value: valueLabel(layout.total) }, { key: "active", label: "Active days", value: String(layout.active) }, { key: "longest", label: "Longest streak", value: `${layout.longest} days` }, { key: "current", label: "Current streak", value: `${layout.current} days` }].map((stat) => (
             <div key={stat.key} className="min-w-0">
               <p className="text-[10px] leading-4 text-muted-foreground">{stat.label}</p>
               <p data-stat={stat.key} className="mt-0.5 truncate text-lg font-semibold leading-6 tracking-tight tabular-nums" title={stat.value}>{stat.value}</p>
             </div>
           ))}
-        </div>
+        </div>}
 
-        <div className="mt-5 flex min-w-0 items-center justify-between gap-2 border-t border-border pt-4">
+        <div className={`flex min-w-0 items-center justify-between gap-2 ${showStats ? "mt-5 border-t border-border pt-4" : ""}`}>
           <div role="radiogroup" aria-label="Heatmap layout" className="inline-flex min-w-0 gap-1 rounded-lg bg-muted/70 p-1" onKeyDown={(event) => {
             let next = -1;
             if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (VIEWS.indexOf(currentView) + 1) % 3;
@@ -365,7 +367,7 @@ export function ActivityHeatmap({
           <span aria-hidden="true" className="hidden shrink-0 text-muted-foreground min-[480px]:inline">One square, one day</span>
         </div>
         <p id={descriptionId} data-range-notice className={truncated ? "mt-2 text-[10px] leading-4 text-muted-foreground" : "sr-only"}>
-          {truncated ? `Showing the most recent ${layout.weeks} weeks (${layout.shown.length} of ${cells.length} days). Statistics reflect these days.` : `${rangeLabel}. Each square is one day.`} Use the arrow keys to explore dates.
+          {truncated ? `Showing the most recent ${layout.weeks} weeks (${layout.shown.length} of ${cells.length} days).${showStats ? " Statistics reflect these days." : ""}` : `${rangeLabel}. Each square is one day.`} Use the arrow keys to explore dates.
         </p>
 
         <div ref={plotRef} role="group" aria-label={`${VIEW_NAMES[currentView]} activity`} aria-describedby={descriptionId} aria-busy={!ready} data-plot className="relative mt-1 w-full overflow-hidden" style={{ height: PLOT_HEIGHT, visibility: ready ? "visible" : "hidden" }}>
