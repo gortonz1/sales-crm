@@ -12,6 +12,7 @@ import {
 } from "@/lib/leads";
 
 const MAX_LISTED = 5;
+const RECRUITED_STAGES = ["recruiting", "started"];
 const DAY_MS = 86_400_000;
 const MIN_DAYS = 365;
 
@@ -33,6 +34,40 @@ const formatLeads = (value: number) =>
 
 const leadColor = (lead: Lead) =>
   lead.active ? stageColor(lead.stage) : COLD_COLOR;
+
+const percent = (count: number, total: number) =>
+  total ? `${Math.round((count / total) * 100)}%` : "—";
+
+function Headline({
+  label,
+  value,
+  detail,
+  color,
+}: {
+  label: string;
+  value: string;
+  detail: string;
+  color?: string;
+}) {
+  return (
+    <div className="border-line-strong bg-card flex min-w-0 flex-col gap-2 rounded-xl border p-4">
+      <span className="caption-style text-subtle flex items-center gap-1.5 font-medium">
+        {color && (
+          <span
+            aria-hidden
+            className="size-2 shrink-0 rounded-full"
+            style={{ backgroundColor: color }}
+          />
+        )}
+        <span className="truncate">{label}</span>
+      </span>
+      <span className="text-[28px] leading-none font-medium tabular-nums">
+        {value}
+      </span>
+      <span className="caption-style text-subtle">{detail}</span>
+    </div>
+  );
+}
 
 export default function LeadsActivity({
   leads,
@@ -77,6 +112,15 @@ export default function LeadsActivity({
     leads.some((lead) => lead.active && lead.stage === stage.id),
   );
   const coldCount = leads.filter((lead) => !lead.active).length;
+  const recruited = leads.filter(
+    (lead) => lead.active && RECRUITED_STAGES.includes(lead.stage),
+  );
+  const startedCount = recruited.filter(
+    (lead) => lead.stage === "started",
+  ).length;
+  const inProgressCount = leads.length - recruited.length - coldCount;
+  const total = leads.length;
+  const ofTotal = (count: number) => `${count} of ${total}`;
 
   function cellColors(date: string) {
     return [...(byDay.get(date) ?? [])]
@@ -167,7 +211,33 @@ export default function LeadsActivity({
               ` Includes ${coldCount} that ${coldCount === 1 ? "has" : "have"} gone cold, which the board hides unless you tick “Show dead leads”.`}
           </p>
         </div>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Headline
+            label="Leads"
+            value={String(total)}
+            detail="In the stage tab above"
+          />
+          <Headline
+            label="Recruiting or started"
+            value={percent(recruited.length, total)}
+            detail={`${ofTotal(recruited.length)} · ${startedCount} started`}
+            color={stageColor("started")}
+          />
+          <Headline
+            label="Still in progress"
+            value={percent(inProgressCount, total)}
+            detail={`${ofTotal(inProgressCount)} at an earlier stage`}
+            color={stageColor("genuine-lead")}
+          />
+          <Headline
+            label="Gone cold"
+            value={percent(coldCount, total)}
+            detail={`${ofTotal(coldCount)} no longer active`}
+            color={COLD_COLOR}
+          />
+        </div>
         <ActivityHeatmap
+          showStats={false}
           data={data}
           days={days}
           cellSize={14}
