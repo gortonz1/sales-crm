@@ -24,6 +24,7 @@ export type ActivityHeatmapProps = React.ComponentProps<"div"> & {
   onViewChange?: (view: ActivityHeatmapView) => void;
   autoPlay?: boolean;
   interval?: number;
+  tooltipContent?: (date: string) => React.ReactNode;
 };
 
 type Cell = { date: string; value: number; day: number; week: number; month: string; label: string };
@@ -169,6 +170,7 @@ export function ActivityHeatmap({
   onViewChange,
   autoPlay = false,
   interval = 3200,
+  tooltipContent,
   ref,
   className = "",
   style,
@@ -408,6 +410,7 @@ export function ActivityHeatmap({
       {tooltip && <div ref={tipRef} id={tooltipId} role="tooltip" className="pointer-events-none fixed z-50 w-max max-w-[calc(100vw-16px)] rounded-lg border border-border bg-popover px-3 py-2 text-popover-foreground shadow-lg" style={{ left: 8, top: 8 }}>
         <p className="text-[10px] text-muted-foreground">{tooltip.cell.label}</p>
         <p className="mt-0.5 text-xs font-semibold">{valueLabel(tooltip.cell.value)}{tooltip.cell.value === 0 ? " · No activity" : ""}</p>
+        {tooltip.cell.value > 0 && tooltipContent?.(tooltip.cell.date)}
       </div>}
     </div>
   );
