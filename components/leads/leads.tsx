@@ -460,7 +460,7 @@ export default function Leads({
               onMove={(id, stage) => updateLead(id, { stage })}
             />
           ) : view === "activity" ? (
-            <LeadsActivity leads={visible} />
+            <LeadsActivity leads={visible} stages={stages} />
           ) : (
             <LeadsTimeline
               leads={visible}
