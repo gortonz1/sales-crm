@@ -2,6 +2,13 @@
 
 import { useState } from "react";
 import Button from "@/components/_ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/_ui/select";
 import { SOURCES, formatLongMonth } from "@/lib/recruitment";
 import { cn } from "@/lib/utils";
 
@@ -13,6 +20,7 @@ export type SignupMonth = {
 const NOT_SET = { value: "none", label: "Source not set", color: "#6b6b6b" };
 const SERIES = [...SOURCES, NOT_SET];
 const PLOT_HEIGHT = 176;
+const DEFAULT_FROM = "2026-08-01";
 
 const shortMonth = new Intl.DateTimeFormat("en-GB", {
   month: "short",
@@ -33,6 +41,11 @@ export default function SignupsChart({
   currentMonth: string;
 }) {
   const [showTable, setShowTable] = useState(false);
+  const [from, setFrom] = useState(() =>
+    months.some((month) => month.month === DEFAULT_FROM)
+      ? DEFAULT_FROM
+      : (months[0]?.month ?? DEFAULT_FROM),
+  );
   const series = SERIES.filter((source) =>
     months.some((month) => (month.counts[source.value] ?? 0) > 0),
   );
@@ -42,6 +55,18 @@ export default function SignupsChart({
   const total = totals.reduce((sum, value) => sum + value, 0);
   const max = niceMax(Math.max(0, ...totals));
   const ticks = [0, max / 2, max];
+  const inRange = months.filter((month) => month.month >= from);
+  const sourceTotals = series.map((source) => ({
+    ...source,
+    count: inRange.reduce(
+      (sum, month) => sum + (month.counts[source.value] ?? 0),
+      0,
+    ),
+  }));
+  const rangeTotal = sourceTotals.reduce(
+    (sum, source) => sum + source.count,
+    0,
+  );
 
   return (
     <section className="border-line-strong bg-card flex flex-col gap-4 rounded-xl border p-4">
@@ -62,6 +87,68 @@ export default function SignupsChart({
           {showTable ? "Show chart" : "Show table"}
         </Button>
       </div>
+
+      {series.length > 0 && (
+        <div className="flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <span id="signup-totals-from" className="caption-style text-subtle">
+              Totals from
+            </span>
+            <Select value={from} onValueChange={setFrom}>
+              <SelectTrigger
+                aria-labelledby="signup-totals-from"
+                className="h-8 w-auto min-w-[10em]"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {months.map((month) => (
+                  <SelectItem key={month.month} value={month.month}>
+                    {formatLongMonth(month.month)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="caption-style text-subtle">
+              to {formatLongMonth(months[months.length - 1].month)}
+            </span>
+          </div>
+          <ul
+            className="grid grid-cols-2 gap-2 min-[30em]:grid-cols-3 md:grid-cols-4 xl:grid-cols-7"
+            aria-label="Sign-ups per source"
+          >
+            {sourceTotals.map((source) => (
+              <li
+                key={source.value}
+                className="border-line-strong flex flex-col gap-1.5 rounded-lg border px-3 py-2.5"
+              >
+                <span className="caption-style text-subtle flex min-w-0 items-center gap-1.5">
+                  <span
+                    aria-hidden
+                    className="size-2 shrink-0 rounded-[2px]"
+                    style={{ backgroundColor: source.color }}
+                  />
+                  <span className="truncate">{source.label}</span>
+                </span>
+                <span
+                  className={cn(
+                    "text-[22px] leading-none font-medium tabular-nums",
+                    source.count === 0 && "text-faint",
+                  )}
+                >
+                  {source.count}
+                </span>
+              </li>
+            ))}
+            <li className="border-line-strong bg-secondary flex flex-col gap-1.5 rounded-lg border px-3 py-2.5">
+              <span className="caption-style text-subtle">Total</span>
+              <span className="text-[22px] leading-none font-medium tabular-nums">
+                {rangeTotal}
+              </span>
+            </li>
+          </ul>
+        </div>
+      )}
 
       {series.length > 0 && (
         <ul className="flex flex-wrap gap-x-4 gap-y-1.5" aria-label="Sources">
