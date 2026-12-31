@@ -20,7 +20,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/_ui/sheet";
-import { formatDateTime } from "@/lib/leads";
+import { formatDate, formatDateTime, isOnBoard, type Lead } from "@/lib/leads";
 import {
   CONTRACT_STATUSES,
   LEFT_STATUSES,
@@ -36,7 +36,10 @@ import XIcon from "@/public/assets/images/companies/detail/x.svg";
 
 const NONE = "none";
 
-type LeadOption = { id: string; name: string; organisation: string | null };
+export type LeadOption = Pick<
+  Lead,
+  "id" | "name" | "organisation" | "stage" | "active" | "submitted_at"
+>;
 
 type Draft = {
   client: string;
@@ -170,6 +173,9 @@ function DetailBody({
   const [saving, setSaving] = useState(false);
   const original = item ? toDraft(item) : EMPTY;
   const dirty = JSON.stringify(draft) !== JSON.stringify(original);
+  const leadOptions = leads.filter(
+    (lead) => isOnBoard(lead) || lead.id === item?.lead_id,
+  );
   const set = (key: keyof Draft) => (value: string) =>
     setDraft((current) => ({ ...current, [key]: value }));
 
@@ -228,13 +234,12 @@ function DetailBody({
               id="r-lead"
               value={draft.lead_id}
               onChange={set("lead_id")}
-              options={leads.map((lead) => ({
+              options={leadOptions.map((lead) => ({
                 value: lead.id,
-                label: lead.organisation
-                  ? `${lead.organisation} (${lead.name})`
-                  : lead.name,
+                label: <LeadLabel lead={lead} />,
               }))}
               placeholder="Not linked"
+              contentClassName="max-w-(--radix-select-trigger-width)"
             />
           </Field>
         </Section>
@@ -427,30 +432,52 @@ function Field({
   );
 }
 
+function LeadLabel({ lead }: { lead: LeadOption }) {
+  return (
+    <span className="flex min-w-0 items-center justify-between gap-3">
+      <span className="truncate leading-[1.3]">
+        {lead.organisation ? `${lead.organisation} (${lead.name})` : lead.name}
+      </span>{" "}
+      <span className="caption-style text-subtle shrink-0">
+        {formatDate(lead.submitted_at)}
+      </span>
+    </span>
+  );
+}
+
 function Choice({
   id,
   value,
   onChange,
   options,
   placeholder,
+  contentClassName,
 }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
-  options: { value: string; label: string }[];
+  options: { value: string; label: ReactNode }[];
   placeholder?: string;
+  contentClassName?: string;
 }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger id={id}>
+      <SelectTrigger
+        id={id}
+        className="*:data-[slot=select-value]:min-w-0 *:data-[slot=select-value]:flex-1 *:data-[slot=select-value]:text-left"
+      >
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent className={contentClassName}>
         {placeholder !== undefined && (
           <SelectItem value={NONE}>{placeholder}</SelectItem>
         )}
         {options.map((option) => (
-          <SelectItem key={option.value} value={option.value}>
+          <SelectItem
+            key={option.value}
+            value={option.value}
+            className="[&>span:last-child]:min-w-0 [&>span:last-child]:flex-1"
+          >
             {option.label}
           </SelectItem>
         ))}

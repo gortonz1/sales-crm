@@ -90,6 +90,9 @@ export const PIPELINE_STAGE_IDS = [
 export const isGenuine = (lead: Pick<Lead, "stage">) =>
   PIPELINE_STAGE_IDS.includes(lead.stage);
 
+export const isOnBoard = (lead: Pick<Lead, "stage" | "active">) =>
+  isGenuine(lead) && lead.active;
+
 export function filterByStage(leads: Lead[], filter: string) {
   if (filter === ALL) return leads;
   if (filter === GENUINE) return leads.filter(isGenuine);

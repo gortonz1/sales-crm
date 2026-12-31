@@ -23,7 +23,10 @@ export default async function RecruitmentPage({
         .from("recruitments")
         .select("*")
         .order("updated_at", { ascending: false }),
-      supabase.from("leads").select("id, name, organisation"),
+      supabase
+        .from("leads")
+        .select("id, name, organisation, stage, active, submitted_at")
+        .order("submitted_at", { ascending: false }),
       supabase
         .from("board_columns")
         .select("*")
