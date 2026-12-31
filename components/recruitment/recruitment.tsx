@@ -7,7 +7,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/_ui/tabs";
 import RecruitmentBoard from "./recruitment-board";
 import RecruitmentSheet from "./recruitment-sheet";
 import RecruitmentForecast from "./recruitment-forecast";
-import RecruitmentDetail from "./recruitment-detail";
+import RecruitmentDetail, { type LeadOption } from "./recruitment-detail";
 import ColumnsProvider from "@/components/sheet/columns-provider";
 import type { CustomValue } from "@/components/sheet/custom-cell";
 import {
@@ -38,7 +38,6 @@ const VIEWS: { value: View; label: string }[] = [
   { value: "board", label: "Board" },
   { value: "forecast", label: "Forecast" },
 ];
-type LeadOption = { id: string; name: string; organisation: string | null };
 
 export default function Recruitment({
   initialItems,
